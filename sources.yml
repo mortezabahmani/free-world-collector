@@ -70,7 +70,7 @@ sources:
   # IP later, so these mostly widen the candidate pool for thin countries.
   - id: radikal-country-us
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/United_States.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 25
     max_bytes: 1000000
@@ -78,7 +78,7 @@ sources:
 
   - id: radikal-country-gb
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/United_Kingdom.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 20
     max_bytes: 500000
@@ -86,7 +86,7 @@ sources:
 
   - id: radikal-country-de
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Germany.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 20
     max_bytes: 500000
@@ -94,7 +94,7 @@ sources:
 
   - id: radikal-country-nl
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/The_Netherlands.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 20
     max_bytes: 500000
@@ -102,7 +102,7 @@ sources:
 
   - id: radikal-country-jp
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Japan.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 20
     max_bytes: 300000
@@ -110,7 +110,7 @@ sources:
 
   - id: radikal-country-tr
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Turkey.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 20
     max_bytes: 100000
@@ -118,7 +118,7 @@ sources:
 
   - id: radikal-country-in
     url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/India.txt
-    format: base64
+    format: plain
     enabled: true
     timeout: 20
     max_bytes: 100000
