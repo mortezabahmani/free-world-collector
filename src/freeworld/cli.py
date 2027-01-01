@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     gate = sub.add_parser("gate", help="skip a build when dist/meta.json is fresh")
-    gate.add_argument("--minutes", type=int, default=9)
+    gate.add_argument("--minutes", type=int, default=8)
     gate.add_argument("--meta-file", default=None, help="path to the previous dist meta.json")
 
     build = sub.add_parser("build", help="fetch, test, select and render dist files")

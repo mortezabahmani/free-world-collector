@@ -2,13 +2,14 @@ name: build-dist
 
 on:
   schedule:
-    # Every 5 minutes; the 9-minute gate turns this into roughly one build per
-    # 10 minutes without needing a PAT or an external scheduler.
+    # Fallback clock. The primary trigger is an external 10-minute cron calling
+    # workflow_dispatch; this GitHub schedule fires when that trigger is down.
+    # The 8-minute gate turns the 5-minute ticks into roughly one build per 10 minutes.
     - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       force:
-        description: Ignore the 9-minute freshness gate
+        description: Ignore the 8-minute freshness gate
         required: false
         type: boolean
         default: false

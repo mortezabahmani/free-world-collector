@@ -21,7 +21,7 @@ from .render import TEST_URL, TEST_URLS, decode_sub, render_clash, render_sub
 from .score import Scored, preferred_security, score_result, select_proxies, static_score
 from .sources import Source, SourceResult, fetch_and_parse, load_sources
 
-GATE_MINUTES = 9
+GATE_MINUTES = 8
 PROTOCOL_ORDER = ("vless", "trojan", "vmess", "ss")
 CC_RE = re.compile(r"^[A-Z]{2}$")
 

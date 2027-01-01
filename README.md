@@ -2,7 +2,7 @@
 
 Pulls public Xray/V2Ray subscription feeds, keeps TLS/REALITY (or Shadowsocks 2022) endpoints, tests each candidate through a real Mihomo tunnel for three rounds, and renders grouped subscription files for a private distribution repo.
 
-This repository holds the collector code only. Subscription files, serving code and links live outside it. The workflow runs on a five-minute schedule with a nine-minute freshness gate, so a real build happens roughly every ten minutes.
+This repository holds the collector code only. Subscription files, serving code and links live outside it. An external 10-minute cron calls `workflow_dispatch`; a five-minute GitHub schedule is kept as fallback. An eight-minute freshness gate keeps duplicate triggers from rebuilding.
 
 ## What the build does
 
@@ -22,7 +22,7 @@ If the build fails or too few nodes survive, neither KV nor the private `dist` b
 
 ## Schedule and gate
 
-`.github/workflows/build.yml` has `schedule` at `2-59/5 * * * *` and `workflow_dispatch`. Before doing work it fetches the previous `dist` branch and runs `python -m freeworld gate`; if `meta.json` is younger than nine minutes it exits. A manual run with `force=true` skips that check. `concurrency` serialises runs.
+`.github/workflows/build.yml` has `workflow_dispatch` plus a fallback `schedule` at `*/5 * * * *`. Before doing work it fetches the previous `dist` branch and runs `python -m freeworld gate`; if `meta.json` is younger than eight minutes it exits. A manual run with `force=true` skips that check. `concurrency` serialises runs.
 
 The last step pushes a one-commit `heartbeat` branch with the built-in `GITHUB_TOKEN`. This is repository activity, so GitHub does not disable the scheduled workflow after 60 days. Pushes with `GITHUB_TOKEN` do not trigger another workflow run. No long-lived GitHub PAT is stored in Actions.
 
