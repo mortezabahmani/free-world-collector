@@ -123,3 +123,44 @@ sources:
     timeout: 20
     max_bytes: 100000
     max_items: 100
+
+  # SoliSpirit country feeds widen thin pools (TR/IN/JP/NL/FR).
+  - id: solispirit-country-tr
+    url: https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/T%C3%BCrkiye.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 300000
+    max_items: 300
+
+  - id: solispirit-country-in
+    url: https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/India.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 300000
+    max_items: 300
+
+  - id: solispirit-country-jp
+    url: https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/Japan.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 300000
+    max_items: 300
+
+  - id: solispirit-country-nl
+    url: https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/The_Netherlands.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 500000
+    max_items: 400
+
+  - id: solispirit-country-fr
+    url: https://raw.githubusercontent.com/SoliSpirit/v2ray-configs/main/Countries/France.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 500000
+    max_items: 400
