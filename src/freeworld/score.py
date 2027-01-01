@@ -209,3 +209,46 @@ def select_proxies(
         "protocols": dict(sorted(Counter(item.proxy.protocol for item in selected).items())),
     }
     return selected, summary
+
+
+def select_country_pool(
+    results: Iterable[Scored],
+    *,
+    country: str,
+    target: int = 150,
+    min_survival: int = 2,
+    max_per_host: int = 6,
+    max_per_asn: int = 15,
+) -> tuple[list[Scored], dict]:
+    """Pick a country's best survivors without the global 150/country-40 limits."""
+    candidates = [r for r in results if (r.country or "XX") == country and r.survival >= min_survival]
+    candidates.sort(key=lambda r: (-r.total, -r.static, r.latency_ms if r.latency_ms is not None else 10**9, r.proxy.name))
+    host_counts: dict[str, int] = {}
+    asn_counts: dict[str, int] = {}
+    selected: list[Scored] = []
+    skipped = {"host_cap": 0, "asn_cap": 0, "over_target": 0}
+    for item in candidates:
+        if len(selected) >= target:
+            skipped["over_target"] += 1
+            continue
+        host = item.host
+        if host_counts.get(host, 0) >= max_per_host:
+            skipped["host_cap"] += 1
+            continue
+        asn = item.asn
+        if asn and asn_counts.get(asn, 0) >= max_per_asn:
+            skipped["asn_cap"] += 1
+            continue
+        selected.append(item)
+        host_counts[host] = host_counts.get(host, 0) + 1
+        if asn:
+            asn_counts[asn] = asn_counts.get(asn, 0) + 1
+    summary = {
+        "country": country,
+        "eligible": len(candidates),
+        "selected": len(selected),
+        "skipped": skipped,
+        "protocols": dict(sorted(Counter(item.proxy.protocol for item in selected).items())),
+    }
+    return selected, summary
+

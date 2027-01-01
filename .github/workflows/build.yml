@@ -84,7 +84,7 @@ jobs:
 
       - name: Build, test and render
         if: steps.gate.outputs.skip != 'true'
-        run: python -m freeworld build --sources sources.yml --out dist-out --mihomo "$MIHOMO_BIN" --target 150 --max-test 1000 --min-publish 30 --group-limit 150 --workers 48
+        run: python -m freeworld build --sources sources.yml --out dist-out --mihomo "$MIHOMO_BIN" --target 150 --max-test 1200 --min-publish 30 --group-limit 150 --workers 64
 
       - name: Upload bundles to Cloudflare KV
         if: steps.gate.outputs.skip != 'true'

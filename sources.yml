@@ -65,3 +65,61 @@ sources:
     timeout: 20
     max_bytes: 200000
     max_items: 200
+
+  # Country-tagged feeds from 0xRadikal. Country is re-derived from the endpoint
+  # IP later, so these mostly widen the candidate pool for thin countries.
+  - id: radikal-country-us
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/United_States.txt
+    format: base64
+    enabled: true
+    timeout: 25
+    max_bytes: 1000000
+    max_items: 1200
+
+  - id: radikal-country-gb
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/United_Kingdom.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 500000
+    max_items: 500
+
+  - id: radikal-country-de
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Germany.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 500000
+    max_items: 500
+
+  - id: radikal-country-nl
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/The_Netherlands.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 500000
+    max_items: 500
+
+  - id: radikal-country-jp
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Japan.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 300000
+    max_items: 300
+
+  - id: radikal-country-tr
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Turkey.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 100000
+    max_items: 100
+
+  - id: radikal-country-in
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/India.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 100000
+    max_items: 100

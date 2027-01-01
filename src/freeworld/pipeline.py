@@ -18,12 +18,18 @@ from .geo import AsnDB, HostInfo, resolve_hosts
 from .mihomo import filter_valid, measure_delays, mihomo_version, validate_client_config
 from .models import Proxy
 from .render import TEST_URL, TEST_URLS, decode_sub, render_clash, render_sub
-from .score import Scored, preferred_security, score_result, select_proxies, static_score
+from .score import Scored, preferred_security, score_result, select_country_pool, select_proxies, static_score
 from .sources import Source, SourceResult, fetch_and_parse, load_sources
+from .titles import ALL_TITLE, COUNTRY_NAMES, PROTOCOLS, both_title, country_name, country_title, protocol_title
 
 GATE_MINUTES = 8
 PROTOCOL_ORDER = ("vless", "trojan", "vmess", "ss")
 CC_RE = re.compile(r"^[A-Z]{2}$")
+# Country subs normally need at least 50 survivors; these three are always
+# published if they have any survivors (and can grow up to the 150 group cap).
+EXEMPT_MIN_COUNTRIES = frozenset({"US", "DE", "TR"})
+MIN_COUNTRY_PUBLISH = 50
+COUNTRY_POOL_TARGET = 150
 
 
 def should_skip_meta(raw: bytes | str | None, *, now: datetime | None = None, minutes: int = GATE_MINUTES) -> tuple[bool, str]:
@@ -56,11 +62,18 @@ def gate_from_env(meta_file: str | None = None, *, minutes: int = GATE_MINUTES) 
 
 
 TEST_PROTOCOL_QUOTAS = {"vless": 420, "vmess": 160, "trojan": 80, "ss": 30}
+# Thin/target countries first so they get test slots before large pools fill the cap.
+TEST_COUNTRY_QUOTAS = (
+    ("IN", 60), ("JP", 80), ("NL", 110), ("TR", 70), ("DE", 140), ("GB", 160),
+    ("US", 160), ("FR", 100), ("CA", 60), ("RO", 60), ("RU", 60), ("CN", 60), ("HK", 60),
+)
 
 
 def _select_for_testing(
     unique: list[Proxy], *, max_test: int, host_cap: int, hostinfo: dict[str, HostInfo],
     asn_cap: int, quotas: dict[str, int] | None = None,
+    country_map: dict[str, str] | None = None,
+    country_quotas: tuple[tuple[str, int], ...] | None = None,
 ) -> list[Proxy]:
     """Reserve test slots per protocol, then fill the rest by static score.
 
@@ -106,6 +119,19 @@ def _select_for_testing(
                 break
             if try_add(p):
                 added += 1
+    if country_map:
+        for cc, quota in (country_quotas or TEST_COUNTRY_QUOTAS):
+            if len(chosen) >= max_test:
+                break
+            added = 0
+            pool = [p for p in ranked_all if country_map.get(p.host_key, "XX") == cc]
+            for p in pool:
+                if added >= quota or len(chosen) >= max_test:
+                    break
+                if p.canonical_key() in chosen_keys:
+                    continue
+                if try_add(p):
+                    added += 1
     for p in ranked_all:
         if len(chosen) >= max_test:
             break
@@ -113,11 +139,12 @@ def _select_for_testing(
     return chosen
 
 
-def _write_group_file(out_path: Path, rel_base: str, proxies: list[Proxy], generated_at: str, kind: str) -> None:
+def _write_group_file(out_path: Path, rel_base: str, proxies: list[Proxy], generated_at: str, title: str) -> None:
     sub_text = render_sub(proxies)
     assert len(decode_sub(sub_text)) == len(proxies), "group sub line count mismatch"
     header = (
-        f"# free-world group ({kind})\n"
+        f"# profile-title: {title}\n"
+        f"# profile-update-interval: 10\n"
         f"# generated_at: {generated_at}\n"
         f"# nodes: {len(proxies)}\n"
     )
@@ -125,53 +152,100 @@ def _write_group_file(out_path: Path, rel_base: str, proxies: list[Proxy], gener
     (out_path / f"{rel_base}.yaml").write_text(render_clash(proxies, header), encoding="utf-8")
 
 
-def _write_groups(out_path: Path, selected: list[Scored], generated_at: str, group_limit: int = 150) -> dict[str, Any]:
+def _write_groups(
+    out_path: Path,
+    selected: list[Scored],
+    country_pools: dict[str, dict[str, Any]],
+    generated_at: str,
+    *,
+    group_limit: int = 150,
+    min_country_publish: int = MIN_COUNTRY_PUBLISH,
+    exempt_countries: frozenset[str] = EXEMPT_MIN_COUNTRIES,
+) -> dict[str, Any]:
     groups_dir = out_path / "groups"
     groups_dir.mkdir(parents=True, exist_ok=True)
     index_entries: list[dict[str, Any]] = []
     countries: dict[str, dict[str, Any]] = {}
+    pending: dict[str, dict[str, Any]] = {}
     protocols: dict[str, dict[str, Any]] = {}
     both: dict[str, dict[str, Any]] = {}
 
-    def emit(kind: str, cc: str | None, proto: str | None, items: list[Scored]) -> None:
+    def emit(kind: str, cc: str | None, proto: str | None, items: list[Scored], title: str) -> None:
         items = items[:group_limit]
         if not items:
             return
         payload = [x.proxy for x in items]
         count = len(payload)
         if kind == "country":
-            rel = f"groups/country-{cc}"
             file_base = f"country-{cc}"
-            entry = {"kind": kind, "country": cc, "count": count, "sub": "groups/" + file_base + ".txt", "clash": "groups/" + file_base + ".yaml"}
-            countries[cc] = {"count": count, "protocols": dict(sorted(Counter(p.protocol for p in payload).items()))}
+            entry = {"kind": kind, "title": title, "country": cc, "count": count}
         elif kind == "protocol":
-            rel = f"groups/protocol-{proto}"
             file_base = f"protocol-{proto}"
-            entry = {"kind": kind, "protocol": proto, "count": count, "sub": "groups/" + file_base + ".txt", "clash": "groups/" + file_base + ".yaml"}
-            protocols[proto] = {"count": count, "countries": dict(sorted(Counter(x.country or "XX" for x in items).items()))}
+            entry = {"kind": kind, "title": title, "protocol": proto, "count": count}
         else:
-            rel = f"groups/both-{cc}-{proto}"
             file_base = f"both-{cc}-{proto}"
-            entry = {"kind": kind, "country": cc, "protocol": proto, "count": count, "sub": "groups/" + file_base + ".txt", "clash": "groups/" + file_base + ".yaml"}
-            both.setdefault(cc, {})[proto] = count
-        _write_group_file(out_path, rel, payload, generated_at, f"{kind}:{cc or ''}:{proto or ''}")
+            entry = {"kind": kind, "title": title, "country": cc, "protocol": proto, "count": count}
+        entry["sub"] = "groups/" + file_base + ".txt"
+        entry["clash"] = "groups/" + file_base + ".yaml"
+        _write_group_file(out_path, f"groups/{file_base}", payload, generated_at, title)
         index_entries.append(entry)
 
-    for cc in sorted({(x.country or "XX") for x in selected}):
-        if not CC_RE.fullmatch(cc):
-            continue
-        emit("country", cc, None, [x for x in selected if (x.country or "XX") == cc])
+    # Protocol groups come from the global all list.
     for proto in PROTOCOL_ORDER:
-        emit("protocol", None, proto, [x for x in selected if x.proxy.protocol == proto])
-    for cc in sorted({(x.country or "XX") for x in selected}):
-        if not CC_RE.fullmatch(cc):
+        items = [x for x in selected if x.proxy.protocol == proto]
+        if not items:
             continue
+        title = protocol_title(proto)
+        protocols[proto] = {
+            "title": title,
+            "count": len(items[:group_limit]),
+            "countries": dict(sorted(Counter((x.country or "XX") for x in items[:group_limit]).items())),
+        }
+        emit("protocol", None, proto, items, title)
+
+    # Country groups come from the larger per-country pools.
+    for cc in sorted(country_pools):
+        info = country_pools[cc]
+        if not CC_RE.fullmatch(cc) or cc == "XX":
+            continue
+        pool: list[Scored] = info["items"]
+        published = bool(info["published"] and pool)
+        proto_counts = dict(sorted(Counter(x.proxy.protocol for x in pool).items()))
+        row = {
+            "code": cc,
+            "name": country_name(cc),
+            "title": country_title(cc),
+            "count": min(len(pool), group_limit) if published else len(pool),
+            "eligible": int(info["eligible"]),
+            "min_required": min_country_publish,
+            "exempt": cc in exempt_countries,
+            "published": published,
+            "protocols": proto_counts,
+        }
+        if not published:
+            pending[cc] = row
+            continue
+        countries[cc] = row
+        title = country_title(cc)
+        emit("country", cc, None, pool, title)
+        both.setdefault(cc, {})
         for proto in PROTOCOL_ORDER:
-            emit("both", cc, proto, [x for x in selected if (x.country or "XX") == cc and x.proxy.protocol == proto])
+            items = [x for x in pool if x.proxy.protocol == proto]
+            if not items:
+                continue
+            both[cc][proto] = len(items[:group_limit])
+            emit("both", cc, proto, items, both_title(cc, proto))
 
     index = {"generated_at": generated_at, "group_limit": group_limit, "groups": index_entries}
     (groups_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"countries": countries, "protocols": protocols, "both": both, "entries": len(index_entries)}
+    return {
+        "countries": countries,
+        "pending": pending,
+        "protocols": protocols,
+        "both": both,
+        "entries": len(index_entries),
+        "index_entries": index_entries,
+    }
 
 
 def run_build(
@@ -180,17 +254,20 @@ def run_build(
     *,
     mihomo_bin: str,
     rounds: int = 3,
-    max_test: int = 650,
+    max_test: int = 1200,
     target: int = 150,
     min_publish: int = 30,
     timeout_ms: int = 4000,
-    workers: int = 48,
+    workers: int = 64,
     test_host_cap: int = 6,
     test_asn_cap: int = 30,
     max_per_host: int = 6,
     max_per_asn: int = 15,
     max_per_country: int = 40,
     group_limit: int = 150,
+    min_country_publish: int = MIN_COUNTRY_PUBLISH,
+    country_pool_target: int = COUNTRY_POOL_TARGET,
+    exempt_min_countries: frozenset[str] = EXEMPT_MIN_COUNTRIES,
     use_asn: bool = True,
     use_blocklist: bool = True,
     fetch_fn: Callable[[Source], SourceResult] = fetch_and_parse,
@@ -283,7 +360,10 @@ def run_build(
         allowed = secure_unique
         print(f"[blacklist] skipped: {blocklist.error or 'unavailable'}", flush=True)
 
-    candidates = _select_for_testing(allowed, max_test=max_test, host_cap=test_host_cap, hostinfo=hostinfo, asn_cap=test_asn_cap)
+    candidates = _select_for_testing(
+        allowed, max_test=max_test, host_cap=test_host_cap, hostinfo=hostinfo,
+        asn_cap=test_asn_cap, country_map=country_map, country_quotas=TEST_COUNTRY_QUOTAS,
+    )
     print(f"[preselect] testing={len(candidates)} (cap={max_test})", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="freeworld-validate-") as workdir:
@@ -313,10 +393,38 @@ def run_build(
         raise RuntimeError(f"only {len(selected)} nodes survived >=2/{rounds} rounds; need at least {min_publish}; keeping previous dist")
 
     selected_proxies = [s.proxy for s in selected]
+
+    # Country pools are independent of the global 150-node "all" selection.
+    # US/DE/TR are exempt from the 50-node publishing threshold and can grow up
+    # to the 150-node group cap like every other published country.
+    eligible_all = [x for x in scored if x.survival >= 2]
+    country_pools: dict[str, dict[str, Any]] = {}
+    for cc in sorted({(x.country or "XX") for x in eligible_all}):
+        if cc == "XX" or not CC_RE.fullmatch(cc):
+            continue
+        pool, csum = select_country_pool(
+            scored, country=cc, target=country_pool_target, min_survival=2,
+            max_per_host=max_per_host, max_per_asn=max_per_asn,
+        )
+        if not pool:
+            continue
+        published = cc in exempt_min_countries or len(pool) >= min_country_publish
+        country_pools[cc] = {
+            "items": pool,
+            "eligible": csum["eligible"],
+            "published": published,
+            "protocols": csum["protocols"],
+        }
+    published_cc = sorted(cc for cc, info in country_pools.items() if info["published"])
+    pending_cc = sorted(cc for cc, info in country_pools.items() if not info["published"])
+    pool_counts = {cc: len(country_pools[cc]["items"]) for cc in published_cc}
+    print(f"[countries] published={pool_counts} pending={ {cc: len(country_pools[cc]['items']) for cc in pending_cc} } min={min_country_publish} exempt={sorted(exempt_min_countries)}", flush=True)
+
     sub_text = render_sub(selected_proxies)
     assert len(decode_sub(sub_text)) == len(selected_proxies), "sub.txt line count mismatch"
     header = (
-        "# free-world all subscription (max 150 secure active nodes)\n"
+        f"# profile-title: {ALL_TITLE}\n"
+        "# profile-update-interval: 10\n"
         f"# generated_at: {generated_at}\n"
         f"# nodes: {len(selected_proxies)}\n"
     )
@@ -328,12 +436,23 @@ def run_build(
     out_path.mkdir(parents=True, exist_ok=True)
     (out_path / "sub.txt").write_text(sub_text + "\n", encoding="utf-8")
     (out_path / "clash.yaml").write_text(clash_text, encoding="utf-8")
-    groups = _write_groups(out_path, selected, generated_at, group_limit=group_limit)
+    groups = _write_groups(
+        out_path, selected, country_pools, generated_at,
+        group_limit=group_limit, min_country_publish=min_country_publish,
+        exempt_countries=exempt_min_countries,
+    )
     all_index = {
+        "schema_version": 3,
         "generated_at": generated_at,
-        "all": {"sub": "sub.txt", "clash": "clash.yaml", "count": len(selected_proxies)},
+        "all": {"title": ALL_TITLE, "sub": "sub.txt", "clash": "clash.yaml", "count": len(selected_proxies)},
         "group_limit": group_limit,
-        "groups": json.loads((out_path / "groups" / "index.json").read_text(encoding="utf-8"))["groups"],
+        "min_country_publish": min_country_publish,
+        "exempt_countries": sorted(exempt_min_countries),
+        "countries": sorted(groups["countries"].values(), key=lambda r: (-r["count"], r["code"])),
+        "pending": sorted(groups["pending"].values(), key=lambda r: (-r["eligible"], r["code"])),
+        "protocols": groups["protocols"],
+        "both": groups["both"],
+        "groups": groups["index_entries"],
     }
     (out_path / "groups" / "all.json").write_text(json.dumps(all_index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -361,6 +480,9 @@ def run_build(
             "selected_direct_ipv4_endpoints": direct_ip,
             "selected_domain_endpoints": len(selected_proxies) - direct_ip,
             "groups": groups["entries"],
+            "published_countries": len(published_cc),
+            "pending_countries": len(pending_cc),
+            "country_pool_nodes": sum(pool_counts.values()),
         },
         "test": {
             "enabled": True,
@@ -381,7 +503,10 @@ def run_build(
         "selection": selection,
         "groups": {
             "limit": group_limit,
+            "min_country_publish": min_country_publish,
+            "exempt_countries": sorted(exempt_min_countries),
             "countries": groups["countries"],
+            "pending": groups["pending"],
             "protocols": groups["protocols"],
             "both": groups["both"],
             "index": "groups/index.json",
@@ -405,7 +530,7 @@ def run_build(
         "duration_seconds": round(time.monotonic() - started, 2),
     }
     (out_path / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"[render] all={len(selected_proxies)} groups={groups['entries']} countries={len(groups['countries'])} protocols={len(groups['protocols'])} direct_ip={direct_ip} domain={len(selected_proxies)-direct_ip}", flush=True)
+    print(f"[render] all={len(selected_proxies)} groups={groups['entries']} countries={len(groups['countries'])} pending={len(groups['pending'])} protocols={len(groups['protocols'])} direct_ip={direct_ip} domain={len(selected_proxies)-direct_ip}", flush=True)
     return meta
 
 

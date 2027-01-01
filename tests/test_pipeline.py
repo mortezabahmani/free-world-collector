@@ -124,6 +124,61 @@ def test_pipeline_refuses_to_publish_when_too_few_survive(tmp_path):
     assert not (out / "sub.txt").exists()
 
 
+def test_country_pools_minimum_50_and_exempt_us_de_tr(tmp_path):
+    sources = write_sources(tmp_path)
+    proxies = [
+        make_vless("8.8.8.8"), make_vless("8.8.4.4"),   # US (exempt)
+        make_vless("9.9.9.9"),                           # DE (exempt)
+        make_ss("4.2.2.2"),                              # TR (exempt)
+        make_vless("1.1.1.1"),                           # GB (below min -> pending)
+        make_vless("4.2.2.3"),                           # IN (below min -> pending)
+    ]
+    info = {
+        "8.8.8.8": HostInfo(asn="AS1", country="US", ipv4="8.8.8.8"),
+        "8.8.4.4": HostInfo(asn="AS2", country="US", ipv4="8.8.4.4"),
+        "9.9.9.9": HostInfo(asn="AS3", country="DE", ipv4="9.9.9.9"),
+        "4.2.2.2": HostInfo(asn="AS4", country="TR", ipv4="4.2.2.2"),
+        "1.1.1.1": HostInfo(asn="AS5", country="GB", ipv4="1.1.1.1"),
+        "4.2.2.3": HostInfo(asn="AS6", country="IN", ipv4="4.2.2.3"),
+    }
+
+    def resolve_fn(hosts, db):
+        return {h: info.get(h, HostInfo()) for h in hosts}
+
+    out = tmp_path / "dist"
+    meta = run_build(
+        out, sources, mihomo_bin="mihomo", target=5, min_publish=2, group_limit=150,
+        min_country_publish=3, use_blocklist=False, fetch_fn=fake_fetch_factory(proxies),
+        filter_fn=lambda b, ps, wd: list(ps),
+        measure_fn=lambda b, valid, **k: {p.name: [120, 130, 140] for p in valid},
+        client_validate_fn=lambda b, t: True, asn_loader=lambda: object(), resolve_fn=resolve_fn,
+    )
+    published = meta["groups"]["countries"]
+    pending = meta["groups"]["pending"]
+    assert sorted(published) == ["DE", "TR", "US"]  # exempt even below 3 nodes
+    assert sorted(pending) == ["GB", "IN"]          # non-exempt below 3
+    assert published["US"]["name"] == "USA" and published["US"]["title"] == "InternetLabs: USA"
+    assert published["DE"]["count"] == 1 and published["TR"]["count"] == 1
+    assert pending["IN"]["name"] == "India" and pending["IN"]["published"] is False
+    assert len(decode_sub((out / "groups/country-US.txt").read_text())) == 2
+    assert not (out / "groups/country-GB.txt").exists()
+    assert not (out / "groups/country-IN.txt").exists()
+    clash_country = (out / "groups/country-US.yaml").read_text()
+    assert "# profile-title: InternetLabs: USA" in clash_country
+    assert (out / "groups/country-TR.yaml").exists()
+    all_index = json.loads((out / "groups/all.json").read_text())
+    assert all_index["all"]["title"] == "InternetLabs: Free World"
+    assert all_index["min_country_publish"] == 3
+    assert all_index["exempt_countries"] == ["DE", "TR", "US"]
+    assert {row["code"] for row in all_index["countries"]} == {"US", "DE", "TR"}
+    assert {row["code"] for row in all_index["pending"]} == {"GB", "IN"}
+    assert all_index["protocols"]["vless"]["title"] == "InternetLabs: VLESS"
+    assert all_index["protocols"]["ss"]["title"] == "InternetLabs: Shadowsocks"
+    assert "profile-title: InternetLabs: Free World" in (out / "clash.yaml").read_text()
+    assert meta["counts"]["published_countries"] == 3
+    assert meta["counts"]["pending_countries"] == 2
+
+
 def test_freshness_gate():
     now = datetime(2027, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
     fresh = {"generated_at": (now - timedelta(minutes=2)).isoformat().replace("+00:00", "Z")}

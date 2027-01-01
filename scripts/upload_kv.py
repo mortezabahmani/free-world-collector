@@ -26,6 +26,11 @@ def build_bundles(dist_dir: Path) -> dict[str, dict[str, str]]:
     bundles: dict[str, dict[str, str]] = {"all": {}, "country": {}, "protocol": {}, "both": {}}
     for name in ("sub.txt", "clash.yaml"):
         bundles["all"][name] = (dist_dir / name).read_text(encoding="utf-8")
+    # The admin page reads its index and metadata from the same all bundle.
+    for name in ("groups/all.json", "groups/index.json"):
+        path = dist_dir / name
+        if path.is_file():
+            bundles["all"][name] = path.read_text(encoding="utf-8")
     groups = dist_dir / "groups"
     if not groups.is_dir():
         raise RuntimeError("dist-out/groups directory is missing")
