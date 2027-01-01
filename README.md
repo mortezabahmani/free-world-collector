@@ -10,8 +10,8 @@ This repository holds the collector code only. Subscription files, serving code 
 2. Canonicalizes VLESS, VMess, Trojan and Shadowsocks URIs (and Clash proxy dictionaries from Clash-format feeds) and deduplicates on protocol, endpoint, credential, SNI, transport and transport options.
 3. Drops plaintext/legacy options: VLESS/VMess/Trojan need TLS or REALITY, Shadowsocks needs a `2022-blake3-*` cipher. Direct-IPv4 endpoints score higher than hostnames, so most selected nodes need no client-side proxy DNS lookup.
 4. Resolves ASN/country from the iptoasn table and checks endpoint IPv4s against the Spamhaus DROP list. If either source is unavailable, the build records that in `meta.json` and continues with the remaining filters.
-5. Selects at most 150 nodes (six per host, fifteen per ASN, forty per country), requiring at least two of three tunnel rounds. The three rounds use three different test URLs.
-6. Renders:
+5. Selects up to 150 nodes for `all` (six per host, fifteen per ASN, forty per country), requiring at least two of three tunnel rounds. The three rounds use three different test URLs. Country pools are independent of the `all` list: each country can contribute up to 150 survivors, and normal countries are published only with at least 50; `US`, `DE` and `TR` are exempt from the 50 minimum. Thin countries stay in `groups/all.json` as pending with no subscription file.
+6. Renders with `InternetLabs` titles:
    - `sub.txt`: base64 of the selected flat URIs (all nodes)
    - `clash.yaml`: Mihomo/FlClash profile with `PROXY` and `Auto` groups, fake-IP DoH DNS and rules
    - `groups/country-XX.txt|yaml`, `groups/protocol-P.txt|yaml`, `groups/both-XX-P.txt|yaml`: each capped at 150 nodes
@@ -69,7 +69,7 @@ tests/                       parser, scoring, rendering and pipeline tests
 
 ## Feed notes
 
-Feeds are untrusted input. Only a small allow-list of proxy fields is kept and nothing from a feed is executed. `sources.yml` currently includes `patterniha/Free-Configs`, `0xRadikal/Free-v2ray-Configs`, `mahdibland/V2RayAggregator`, `Pawdroid/Free-servers` and `morpheusadam/v2ray-config`.
+Feeds are untrusted input. Only a small allow-list of proxy fields is kept and nothing from a feed is executed. `sources.yml` currently includes `patterniha/Free-Configs`, `0xRadikal/Free-v2ray-Configs` (global, top 100 and seven country files), `mahdibland/V2RayAggregator`, `Pawdroid/Free-servers`, `morpheusadam/v2ray-config` and five `SoliSpirit/v2ray-configs` country files (TR, IN, JP, NL, FR). Title constants live in `src/freeworld/titles.py`.
 
 The rotating test-endpoint idea comes from `patterniha/Free-Configs` (`scripts/healthcheck.py`). Their other tools (`SNI-Spoofing`, `MITM-DomainFronting`, `Serverless-for-Iran`, `QS-Tunnel`) need a custom Xray-core/PattNG client or a server-side tunnel, so this collector does not use them; the clients here are v2rayNG, Hiddify and FlClash/Mihomo. `patterniha/Free-Configs` itself is used only as a feed; Mihomo validation drops variants that need their fork.
 
