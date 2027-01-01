@@ -389,7 +389,7 @@ def run_build(
         },
         "selected": {
             "protocols": dict(Counter(p.protocol for p in selected_proxies)),
-            "security": dict(Counter(p.security for p in selected_proxies)),
+            "security": dict(Counter("ss-2022-blake3" if p.protocol == "ss" else p.security for p in selected_proxies)),
             "networks": dict(Counter(p.network for p in selected_proxies)),
             "ports": dict(Counter(str(p.port) for p in selected_proxies)),
             "countries": dict(sorted(Counter((s.country or "XX") for s in selected).items())),
