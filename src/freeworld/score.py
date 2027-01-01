@@ -147,6 +147,7 @@ def select_proxies(
     max_per_host: int = 5,
     max_per_asn: int = 12,
     max_per_country: int = 40,
+    reserve_non_vless: int = 0,
     min_publish: int = 30,
 ) -> tuple[list[Scored], dict]:
     candidates = [r for r in results if r.survival >= min_survival]
@@ -155,39 +156,56 @@ def select_proxies(
     asn_counts: dict[str, int] = {}
     country_counts: dict[str, int] = {}
     selected: list[Scored] = []
+    selected_keys: set[str] = set()
     skipped = {"host_cap": 0, "asn_cap": 0, "country_cap": 0, "over_target": 0}
-    for item in candidates:
-        if len(selected) >= target:
-            skipped["over_target"] += 1
-            continue
-        host = item.host
-        if host_counts.get(host, 0) >= max_per_host:
-            skipped["host_cap"] += 1
-            continue
-        asn = item.asn
-        if asn and asn_counts.get(asn, 0) >= max_per_asn:
-            skipped["asn_cap"] += 1
-            continue
-        country = item.country or "XX"
-        if country != "XX" and country_counts.get(country, 0) >= max_per_country:
-            skipped["country_cap"] += 1
-            continue
-        selected.append(item)
-        host_counts[host] = host_counts.get(host, 0) + 1
-        if asn:
-            asn_counts[asn] = asn_counts.get(asn, 0) + 1
-        if country != "XX":
-            country_counts[country] = country_counts.get(country, 0) + 1
+
+    def add_until(pool: list[Scored], limit: int) -> None:
+        for item in pool:
+            if len(selected) >= limit:
+                break
+            key = item.proxy.canonical_key()
+            if key in selected_keys:
+                continue
+            host = item.host
+            if host_counts.get(host, 0) >= max_per_host:
+                skipped["host_cap"] += 1
+                continue
+            asn = item.asn
+            if asn and asn_counts.get(asn, 0) >= max_per_asn:
+                skipped["asn_cap"] += 1
+                continue
+            country = item.country or "XX"
+            if country != "XX" and country_counts.get(country, 0) >= max_per_country:
+                skipped["country_cap"] += 1
+                continue
+            selected.append(item)
+            selected_keys.add(key)
+            host_counts[host] = host_counts.get(host, 0) + 1
+            if asn:
+                asn_counts[asn] = asn_counts.get(asn, 0) + 1
+            if country != "XX":
+                country_counts[country] = country_counts.get(country, 0) + 1
+
+    # Give other protocols a chance to appear in the all list before vless fills
+    # the remaining slots. If fewer survive, pass two simply fills with vless.
+    if reserve_non_vless > 0:
+        add_until([r for r in candidates if r.proxy.protocol != "vless"], min(target, reserve_non_vless))
+    add_until(candidates, target)
+    selected.sort(key=lambda r: (-r.total, -r.static, r.latency_ms if r.latency_ms is not None else 10**9, r.proxy.name))
+    capped = skipped["host_cap"] + skipped["asn_cap"] + skipped["country_cap"]
+    skipped["over_target"] = max(0, len(candidates) - len(selected) - capped)
     summary = {
         "eligible": len(candidates),
         "selected": len(selected),
         "degraded": len(selected) < 80,
         "publishable": len(selected) >= min_publish,
         "min_publish": min_publish,
+        "reserve_non_vless": reserve_non_vless,
         "skipped": skipped,
         "unique_hosts": len(host_counts),
         "unique_asns": len(asn_counts),
         "unique_countries": len(country_counts),
         "countries": dict(sorted(Counter(item.country or "XX" for item in selected).items())),
+        "protocols": dict(sorted(Counter(item.proxy.protocol for item in selected).items())),
     }
     return selected, summary

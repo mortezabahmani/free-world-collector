@@ -55,25 +55,61 @@ def gate_from_env(meta_file: str | None = None, *, minutes: int = GATE_MINUTES) 
     return should_skip_meta(raw, minutes=minutes)
 
 
-def _select_for_testing(unique: list[Proxy], *, max_test: int, host_cap: int, hostinfo: dict[str, HostInfo], asn_cap: int) -> list[Proxy]:
-    ranked = sorted(unique, key=lambda p: (-static_score(p), p.name))
+TEST_PROTOCOL_QUOTAS = {"vless": 420, "vmess": 160, "trojan": 80, "ss": 30}
+
+
+def _select_for_testing(
+    unique: list[Proxy], *, max_test: int, host_cap: int, hostinfo: dict[str, HostInfo],
+    asn_cap: int, quotas: dict[str, int] | None = None,
+) -> list[Proxy]:
+    """Reserve test slots per protocol, then fill the rest by static score.
+
+    Without this, vless/REALITY:443 nodes take every test slot and the grouped
+    protocol files never get a fair chance to show VMess, Trojan or SS nodes.
+    """
+    quotas = quotas or TEST_PROTOCOL_QUOTAS
+    ranked_all = sorted(unique, key=lambda p: (-static_score(p), p.name))
+    by_proto = {
+        proto: sorted([p for p in unique if p.protocol == proto], key=lambda p: (-static_score(p), p.name))
+        for proto in PROTOCOL_ORDER
+    }
+    chosen: list[Proxy] = []
+    chosen_keys: set[str] = set()
     by_host: dict[str, int] = {}
     by_asn: dict[str, int] = {}
-    chosen: list[Proxy] = []
-    for p in ranked:
+
+    def try_add(p: Proxy) -> bool:
+        key = p.canonical_key()
+        if key in chosen_keys:
+            return False
         host = p.host_key
         if by_host.get(host, 0) >= host_cap:
-            continue
+            return False
         info = hostinfo.get(host)
         asn = info.asn if info else None
         if asn and by_asn.get(asn, 0) >= asn_cap:
-            continue
+            return False
+        if len(chosen) >= max_test:
+            return False
         chosen.append(p)
+        chosen_keys.add(key)
         by_host[host] = by_host.get(host, 0) + 1
         if asn:
             by_asn[asn] = by_asn.get(asn, 0) + 1
+        return True
+
+    for proto in PROTOCOL_ORDER:
+        quota = quotas.get(proto, 0)
+        added = 0
+        for p in by_proto.get(proto, []):
+            if added >= quota or len(chosen) >= max_test:
+                break
+            if try_add(p):
+                added += 1
+    for p in ranked_all:
         if len(chosen) >= max_test:
             break
+        try_add(p)
     return chosen
 
 
@@ -269,7 +305,8 @@ def run_build(
 
     selected, selection = select_proxies(
         scored, target=target, min_survival=2, max_per_host=max_per_host,
-        max_per_asn=max_per_asn, max_per_country=max_per_country, min_publish=min_publish,
+        max_per_asn=max_per_asn, max_per_country=max_per_country,
+        reserve_non_vless=20, min_publish=min_publish,
     )
     print(f"[select] selected={len(selected)} eligible={selection['eligible']} degraded={selection['degraded']} publishable={selection['publishable']} skipped={selection['skipped']} countries={selection['countries']}", flush=True)
     if not selection["publishable"]:
