@@ -1,0 +1,67 @@
+# Public feeds are treated as untrusted data. Keep timeouts and byte/item caps here.
+sources:
+  - id: pawdroid-sub
+    url: https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 1000000
+    max_items: 500
+
+  - id: mahdibland-eternity
+    url: https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/Eternity
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 2000000
+    max_items: 600
+
+  - id: mahdibland-air
+    url: https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/EternityAir
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 1000000
+    max_items: 300
+
+  - id: radikal-top100
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 1000000
+    max_items: 200
+
+  - id: radikal-verified
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt
+    format: base64
+    enabled: true
+    timeout: 25
+    max_bytes: 4000000
+    max_items: 900
+
+  - id: morpheus-top
+    url: https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/top-base64.txt
+    format: base64
+    enabled: true
+    timeout: 20
+    max_bytes: 500000
+    max_items: 300
+
+  - id: morpheus-iran
+    url: https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/iran-base64.txt
+    format: base64
+    enabled: true
+    timeout: 25
+    max_bytes: 2000000
+    max_items: 800
+
+  # Curated list from the patterniha team; many variants target their custom
+  # Xray-core/PattNG features, so Mihomo validation decides what is usable here.
+  - id: patterniha-freeconfigs
+    url: https://raw.githubusercontent.com/patterniha/Free-Configs/main/configs.txt
+    format: plain
+    enabled: true
+    timeout: 20
+    max_bytes: 200000
+    max_items: 200

@@ -1,0 +1,79 @@
+name: build-dist
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Ignore the 9-minute freshness gate
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: free-world-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout collector
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m pytest -q
+
+      - name: Freshness gate
+        id: gate
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          FORCE: ${{ inputs.force }}
+        run: python -m freeworld gate
+
+      - name: Fetch pinned Mihomo
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          curl -fsSL --retry 3 --retry-delay 3 --max-time 180 \
+            -o "$RUNNER_TEMP/mihomo.gz" \
+            "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz"
+          echo "05b3d60ccfd828ce62f5b70e1e24f15b8e4cda312e4795d82775ed3ce0c0ffcf  $RUNNER_TEMP/mihomo.gz" | sha256sum -c -
+          gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
+          chmod +x "$RUNNER_TEMP/mihomo"
+          "$RUNNER_TEMP/mihomo" -v
+          echo "MIHOMO_BIN=$RUNNER_TEMP/mihomo" >> "$GITHUB_ENV"
+
+      - name: Build, test and render
+        if: steps.gate.outputs.skip != 'true'
+        run: python -m freeworld build --sources sources.yml --out dist-out --mihomo "$MIHOMO_BIN" --target 150 --max-test 1000 --min-publish 30 --group-limit 150
+
+      - name: Checkout private data repo
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ secrets.DATA_REPO }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data-repo
+          fetch-depth: 1
+
+      - name: Publish dist branch
+        if: steps.gate.outputs.skip != 'true'
+        working-directory: data-repo
+        run: bash ../scripts/publish_dist.sh

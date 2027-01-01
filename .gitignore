@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+dist-out/
+.DS_Store
+.env
+.dev.vars
