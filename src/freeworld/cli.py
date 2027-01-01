@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
 
     gate = sub.add_parser("gate", help="skip a build when dist/meta.json is fresh")
     gate.add_argument("--minutes", type=int, default=9)
+    gate.add_argument("--meta-file", default=None, help="path to the previous dist meta.json")
 
     build = sub.add_parser("build", help="fetch, test, select and render dist files")
     build.add_argument("--sources", default="sources.yml")
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--min-publish", type=int, default=30)
     build.add_argument("--group-limit", type=int, default=150)
     build.add_argument("--timeout-ms", type=int, default=4000)
-    build.add_argument("--workers", type=int, default=24)
+    build.add_argument("--workers", type=int, default=48)
     build.add_argument("--no-asn", action="store_true")
     build.add_argument("--no-blocklist", action="store_true")
 
@@ -43,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "gate":
             # The workflow passes FORCE as 1 for manual forced runs.
-            skip, reason = gate_from_env(minutes=args.minutes)
+            skip, reason = gate_from_env(args.meta_file, minutes=args.minutes)
             print(f"[gate] skip={str(skip).lower()} reason={reason}", flush=True)
             _append_github_output("skip", "true" if skip else "false")
             return 0

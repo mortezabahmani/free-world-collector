@@ -9,7 +9,7 @@ from freeworld.blacklist import Blocklist
 from freeworld.geo import HostInfo
 from freeworld.models import Proxy
 from freeworld.parse import finalize
-from freeworld.pipeline import run_build, should_skip_for_freshness
+from freeworld.pipeline import run_build, should_skip_meta
 from freeworld.render import decode_sub
 from freeworld.sources import SourceResult, load_sources
 
@@ -124,21 +124,18 @@ def test_pipeline_refuses_to_publish_when_too_few_survive(tmp_path):
     assert not (out / "sub.txt").exists()
 
 
-def test_freshness_gate(monkeypatch):
-    from freeworld import pipeline
-
+def test_freshness_gate():
     now = datetime(2027, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
     fresh = {"generated_at": (now - timedelta(minutes=2)).isoformat().replace("+00:00", "Z")}
-    monkeypatch.setattr(pipeline, "_api_get", lambda repo, path, token: json.dumps(fresh).encode())
-    skip, reason = should_skip_for_freshness("o/r", "t", now=now, minutes=9)
+    skip, reason = should_skip_meta(json.dumps(fresh).encode(), now=now, minutes=9)
     assert skip is True and "fresh" in reason
     stale = {"generated_at": (now - timedelta(minutes=12)).isoformat().replace("+00:00", "Z")}
-    monkeypatch.setattr(pipeline, "_api_get", lambda repo, path, token: json.dumps(stale).encode())
-    skip, reason = should_skip_for_freshness("o/r", "t", now=now, minutes=9)
+    skip, reason = should_skip_meta(json.dumps(stale).encode(), now=now, minutes=9)
     assert skip is False and "stale" in reason
-    monkeypatch.setattr(pipeline, "_api_get", lambda repo, path, token: None)
-    skip, reason = should_skip_for_freshness("o/r", "t", now=now, minutes=9)
+    skip, reason = should_skip_meta(None, now=now, minutes=9)
     assert skip is False and "no previous" in reason
+    skip, reason = should_skip_meta(b"not json", now=now, minutes=9)
+    assert skip is False and "unreadable" in reason
 
 
 def test_blocklist_cidr_membership():

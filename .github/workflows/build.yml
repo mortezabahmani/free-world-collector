@@ -1,6 +1,10 @@
 name: build-dist
 
 on:
+  schedule:
+    # Every 5 minutes with an offset; the 9-minute gate turns this into roughly
+    # one build per 10 minutes without needing a PAT or an external scheduler.
+    - cron: "2-59/5 * * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -18,9 +22,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write # only used by the heartbeat branch push with GITHUB_TOKEN
     steps:
       - name: Checkout collector
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,13 +44,28 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q
 
+      - name: Checkout private data repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ secrets.DATA_REPO }}
+          ssh-key: ${{ secrets.DATA_DEPLOY_KEY }}
+          ssh-known-hosts: ${{ secrets.DATA_SSH_KNOWN_HOSTS }}
+          path: data-repo
+          fetch-depth: 1
+
       - name: Freshness gate
         id: gate
         env:
-          DATA_REPO: ${{ secrets.DATA_REPO }}
-          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           FORCE: ${{ inputs.force }}
-        run: python -m freeworld gate
+        run: |
+          meta="$RUNNER_TEMP/previous-meta.json"
+          rm -f "$meta"
+          if git -C data-repo fetch --depth=1 origin dist 2>/dev/null; then
+            if ! git -C data-repo show FETCH_HEAD:meta.json > "$meta"; then
+              rm -f "$meta"
+            fi
+          fi
+          python -m freeworld gate --meta-file "$meta"
 
       - name: Fetch pinned Mihomo
         if: steps.gate.outputs.skip != 'true'
@@ -62,18 +81,23 @@ jobs:
 
       - name: Build, test and render
         if: steps.gate.outputs.skip != 'true'
-        run: python -m freeworld build --sources sources.yml --out dist-out --mihomo "$MIHOMO_BIN" --target 150 --max-test 1000 --min-publish 30 --group-limit 150
+        run: python -m freeworld build --sources sources.yml --out dist-out --mihomo "$MIHOMO_BIN" --target 150 --max-test 1000 --min-publish 30 --group-limit 150 --workers 48
 
-      - name: Checkout private data repo
+      - name: Upload bundles to Cloudflare KV
         if: steps.gate.outputs.skip != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ secrets.DATA_REPO }}
-          token: ${{ secrets.DATA_REPO_TOKEN }}
-          path: data-repo
-          fetch-depth: 1
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_KV_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_NAMESPACE_ID }}
+          CLOUDFLARE_KV_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
+        run: python scripts/upload_kv.py dist-out
 
       - name: Publish dist branch
         if: steps.gate.outputs.skip != 'true'
         working-directory: data-repo
         run: bash ../scripts/publish_dist.sh
+
+      - name: Heartbeat
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/heartbeat.sh

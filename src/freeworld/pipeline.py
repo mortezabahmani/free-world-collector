@@ -12,8 +12,6 @@ import re
 import tempfile
 import time
 from typing import Any, Callable
-from urllib.error import HTTPError
-from urllib.request import ProxyHandler, Request, build_opener
 
 from .blacklist import Blocklist
 from .geo import AsnDB, HostInfo, resolve_hosts
@@ -28,32 +26,11 @@ PROTOCOL_ORDER = ("vless", "trojan", "vmess", "ss")
 CC_RE = re.compile(r"^[A-Z]{2}$")
 
 
-def _api_get(repo: str, path: str, token: str, ref: str = "dist", accept: str = "application/vnd.github.raw+json", timeout: float = 20.0) -> bytes | None:
-    url = f"https://api.github.com/repos/{repo}/contents/{path}?ref={ref}"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": accept,
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "free-world-collector/1.0",
-        "Cache-Control": "no-cache",
-    }
-    opener = build_opener(ProxyHandler({}))
-    req = Request(url, headers=headers)
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            return resp.read()
-    except HTTPError as exc:
-        if exc.code == 404:
-            return None
-        raise RuntimeError(f"GitHub API returned HTTP {exc.code} for {path}") from exc
-
-
-def should_skip_for_freshness(repo: str, token: str, *, now: datetime | None = None, minutes: int = GATE_MINUTES) -> tuple[bool, str]:
-    raw = _api_get(repo, "meta.json", token)
-    if raw is None:
+def should_skip_meta(raw: bytes | str | None, *, now: datetime | None = None, minutes: int = GATE_MINUTES) -> tuple[bool, str]:
+    if not raw:
         return False, "no previous meta.json; building"
     try:
-        meta = json.loads(raw.decode("utf-8"))
+        meta = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
         generated = datetime.fromisoformat(str(meta["generated_at"]).replace("Z", "+00:00"))
     except Exception:  # noqa: BLE001
         return False, "previous meta.json unreadable; building"
@@ -64,15 +41,18 @@ def should_skip_for_freshness(repo: str, token: str, *, now: datetime | None = N
     return False, f"stale ({age.total_seconds():.0f}s old); building"
 
 
-def gate_from_env(*, minutes: int = GATE_MINUTES) -> tuple[bool, str]:
-    repo = os.environ.get("DATA_REPO", "").strip()
-    token = os.environ.get("DATA_REPO_TOKEN", "").strip()
+def gate_from_env(meta_file: str | None = None, *, minutes: int = GATE_MINUTES) -> tuple[bool, str]:
     force = os.environ.get("FORCE", "").lower() in ("1", "true", "yes", "on")
-    if not repo or not token:
-        raise RuntimeError("DATA_REPO and DATA_REPO_TOKEN are required")
     if force:
         return False, "force input set; skipping freshness gate"
-    return should_skip_for_freshness(repo, token, minutes=minutes)
+    path = Path(meta_file or os.environ.get("META_FILE", "").strip())
+    if not path.is_file():
+        return False, "no dist/meta.json in the data repo yet; building"
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return False, f"cannot read previous meta.json ({exc}); building"
+    return should_skip_meta(raw, minutes=minutes)
 
 
 def _select_for_testing(unique: list[Proxy], *, max_test: int, host_cap: int, hostinfo: dict[str, HostInfo], asn_cap: int) -> list[Proxy]:
@@ -168,7 +148,7 @@ def run_build(
     target: int = 150,
     min_publish: int = 30,
     timeout_ms: int = 4000,
-    workers: int = 24,
+    workers: int = 48,
     test_host_cap: int = 6,
     test_asn_cap: int = 30,
     max_per_host: int = 6,

@@ -102,9 +102,9 @@ def measure_delays(
     *,
     rounds: int = 3,
     timeout_ms: int = 4000,
-    workers: int = 24,
+    workers: int = 48,
     urls: tuple[str, ...] = TEST_URLS,
-    round_pause: float = 1.5,
+    round_pause: float = 1.0,
 ) -> dict[str, list[int]]:
     """Start one Mihomo with all proxies and test every proxy through real tunnel rounds."""
     results: dict[str, list[int]] = {p.name: [] for p in proxies}
