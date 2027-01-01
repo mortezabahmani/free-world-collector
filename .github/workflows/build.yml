@@ -2,9 +2,9 @@ name: build-dist
 
 on:
   schedule:
-    # Every 5 minutes with an offset; the 9-minute gate turns this into roughly
-    # one build per 10 minutes without needing a PAT or an external scheduler.
-    - cron: "2-59/5 * * * *"
+    # Every 5 minutes; the 9-minute gate turns this into roughly one build per
+    # 10 minutes without needing a PAT or an external scheduler.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       force:
